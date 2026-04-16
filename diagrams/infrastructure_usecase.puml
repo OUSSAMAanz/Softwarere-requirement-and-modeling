@@ -1,0 +1,125 @@
+@startuml Infrastructure_UseCase
+title AI Market Simulation - System Infrastructure
+
+skinparam {
+  BackgroundColor #1a1a2e
+  ArrowColor #e0e0e0
+  BorderColor #e0e0e0
+  FontColor #e0e0e0
+}
+
+skinparam node {
+  BackgroundColor #16213e
+  BorderColor #0f3460
+  FontColor #e0e0e0
+}
+
+skinparam component {
+  BackgroundColor #0f3460
+  BorderColor #533483
+  FontColor #e0e0e0
+}
+
+skinparam actor {
+  BackgroundColor #16213e
+  BorderColor #e94560
+  FontColor #e0e0e0
+}
+
+actor "User / Observer" as User
+
+node "Unity Client\n(User Interface)" as Unity {
+  component "State Renderer\n(market, agents, economy)" as Renderer
+  component "Action Input\n(manual override)" as Input
+}
+
+node "Python Simulation Server\n(ServerTest.py | FastAPI)" as SimServer {
+  component "MarketEnvironment\n(12-phase tick engine)" as Env
+  component "REST API\nPOST /step  GET /state\nGET /infer  POST /action" as API
+  component "Trained AI Model\n(MarketPolicy actor-critic)" as Model
+  component "VecNormalize\n(obs normalization)" as Norm
+}
+
+node "Parameter Server\n(distributed/server.py | ngrok tunnel)" as PServer {
+  component "PPO Optimizer\n(Adam  4 epochs  clip=0.2)" as PPO
+  component "Experience Buffer\n(max 8192 transitions)" as Buffer
+  component "Weight Store\n(latest policy_version)" as Weights
+}
+
+cloud "ngrok Tunnel\n(public HTTPS endpoint)" as Ngrok
+
+node "Worker Machine A\n(Hardware 1)" as WorkerA {
+  component "Rollout Collector\n(64 steps)" as RollA
+  component "Local MarketEnv" as EnvA
+}
+
+node "Worker Machine B\n(Hardware 2)" as WorkerB {
+  component "Rollout Collector\n(64 steps)" as RollB
+  component "Local MarketEnv" as EnvB
+}
+
+node "Worker Machine N\n(Hardware N)" as WorkerN {
+  component "Rollout Collector\n(64 steps)" as RollN
+  component "Local MarketEnv" as EnvN
+}
+
+' User -> Unity
+User --> Renderer : observes market state\n& economy visuals
+
+' Unity <-> Python Sim Server
+Renderer <-- API : GET /state\n(530-dim observation\ndecoded to scene)
+Input --> API : POST /action\n(manual agent override)
+
+' Python Sim Server internal flow
+API --> Env : step(action_dict)
+Env --> Norm : raw observation
+Norm --> Model : normalized obs (530-dim)
+Model --> API : action logits -> decoded action
+Env --> API : reward, done, info
+
+' Trained model came from parameter server
+Weights ..> Model : load trained\nweights (inference)
+
+' Parameter server <-> ngrok
+PServer -- Ngrok : exposes via\npublic URL
+
+' Workers <-> ngrok <-> Parameter server
+WorkerA -right-> Ngrok : POST /experience\n(rollout batch)
+WorkerB -right-> Ngrok : POST /experience\n(rollout batch)
+WorkerN -right-> Ngrok : POST /experience\n(rollout batch)
+
+Ngrok -right-> WorkerA : GET /weights\n(updated policy)
+Ngrok -right-> WorkerB : GET /weights\n(updated policy)
+Ngrok -right-> WorkerN : GET /weights\n(updated policy)
+
+' Parameter server internal
+Buffer --> PPO : dequeue when\nbuffer >= 512
+PPO --> Weights : updated\npolicy_version++
+
+' Workers internal
+RollA --> EnvA : step(action)
+EnvA --> RollA : obs, reward
+RollB --> EnvB : step(action)
+EnvB --> RollB : obs, reward
+RollN --> EnvN : step(action)
+EnvN --> RollN : obs, reward
+
+note bottom of Ngrok
+  Single public URL shared
+  across all worker machines
+  regardless of location
+end note
+
+note right of PServer
+  Runs PPO update when
+  experience buffer fills.
+  Saves checkpoint periodically.
+end note
+
+note bottom of Unity
+  Receives full market state:
+  prices, supply, buildings,
+  pop happiness, agent funds
+end note
+
+@enduml

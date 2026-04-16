@@ -1,0 +1,104 @@
+@startuml System_Sequence_Tick
+title AI Market Simulation - System Sequence: One Simulation Tick
+
+skinparam sequence {
+  ActorBorderColor #A80036
+  ParticipantBackgroundColor #FEFECE
+}
+
+actor "Agent\n(Ruler/Local AI)" as Agent
+participant "MarketEnvironment" as Env
+participant "tick.py\nPhases 1-12" as Tick
+participant "MarketController" as Ctrl
+participant "Building" as Bldg
+participant "Market" as Mkt
+participant "PopClass" as Pop
+participant "metrics.py" as Metrics
+
+Agent -> Env : step(action_dict)
+
+Env -> Ctrl : _dispatch(ctrl, action)
+activate Ctrl
+Ctrl -> Ctrl : execute action\n(build, trade, chain, etc.)
+Ctrl --> Env : ActionResult(success, data)
+deactivate Ctrl
+
+Env -> Tick : run 12-phase tick
+
+group Phase 1: Infrastructure Drain
+  Tick -> Mkt : deduct wear (buildings x logistics)
+  Mkt -> Mkt : apply passive repair
+end
+
+group Phase 2: Logistics Input
+  Tick -> Mkt : check effective_capacity
+  Mkt -> Bldg : fill input_buffer from market stock
+end
+
+group Phase 3: Subsistence
+  Tick -> Pop : unemployed workers farm food
+  Pop -> Mkt : add food to supply (x season multiplier)
+end
+
+group Phase 4: Consumption
+  Tick -> Pop : buy food, consumables, alcohol, luxury
+  Pop -> Mkt : deduct items from supply
+  Pop -> Pop : update satisfaction & happiness
+  Pop -> Pop : queue birth/death events
+end
+
+group Phase 5: Pop Queue
+  Tick -> Pop : apply queued births & deaths
+  Pop -> Mkt : update PopClass.count
+end
+
+group Phase 6: Production Progress
+  Tick -> Bldg : advance production_progress (per active chain)
+  Bldg -> Bldg : simulateProduction()\n(quality tier, flag inheritance)
+  Bldg -> Bldg : add output to output_buffer
+  Bldg -> Bldg : reset production_progress
+end
+
+group Phase 7: Logistics Output
+  Tick -> Bldg : transfer output_buffer -> market
+  Bldg -> Mkt : update item supply
+  Bldg -> Bldg : record last_revenue
+end
+
+group Phase 8: Wage Balancing
+  Tick -> Ctrl : compute minimum living wage
+  Ctrl -> Bldg : hire/fire workers (match demand)
+  Bldg -> Ctrl : deduct wages from treasury
+end
+
+group Phase 9: Building Viability
+  Tick -> Bldg : check last_cost vs last_revenue
+  Bldg -> Bldg : mark for closure if unprofitable
+end
+
+group Phase 10: Production Accounting
+  Tick -> Bldg : deduct input costs
+  Bldg -> Ctrl : update funds
+  Tick -> Mkt : remove closed buildings
+end
+
+group Phase 11: Market Price Update
+  Tick -> Mkt : recompute supply/demand balance
+  Mkt -> Mkt : P_new = P_old x (demand/supply)^elasticity
+  Mkt -> Mkt : scarcity = max(0, 1 - supply/demand)
+end
+
+group Phase 12: Global Tick
+  Tick -> Ctrl : tickTaxCollection(local -> ruler)
+  Tick -> Ctrl : tryAdvanceTechLevel()
+  Tick -> Env : spawn random events\n(crop failure, long winter)
+  Tick -> Mkt : inject items if supply chain unmet
+end
+
+Env -> Metrics : computeReward(ctrl)
+Metrics --> Env : reward: float
+
+Env -> Env : encode observation (530-dim vector)
+Env --> Agent : (obs, reward, done, truncated, info)
+
+@enduml

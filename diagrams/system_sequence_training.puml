@@ -1,0 +1,49 @@
+@startuml System_Sequence_Training
+title AI Market Simulation - Distributed Training Flow
+
+participant "Worker\n(worker.py)" as Worker
+participant "MarketEnvironment" as Env
+participant "FastAPI Server\n(server.py)" as Server
+participant "MarketPolicy\n(PyTorch)" as Policy
+participant "PPO Optimizer" as PPO
+
+Worker -> Server : POST /register
+Server --> Worker : worker_id, config
+
+Worker -> Server : GET /weights
+Server --> Worker : policy weights (state_dict)
+
+Worker -> Policy : load_state_dict(weights)
+
+loop Rollout Collection (rollout_steps = 64)
+  Worker -> Env : step(action)
+  Env --> Worker : (obs, reward, done, info)
+  Worker -> Policy : forward(obs) -> logits + value
+  Policy --> Worker : action_type, building, sub_param
+  Worker -> Worker : store (obs, action, reward,\ndone, log_prob, value)
+end
+
+Worker -> Worker : compute discounted returns\n(GAE, gamma=0.99, lambda=0.95)
+Worker -> Server : POST /experience\n{batch: rollout data}
+
+Server -> Server : buffer.append(batch)
+
+alt buffer >= min_train_batch (512)
+  Server -> PPO : dequeue batch
+  loop 4 PPO epochs
+    PPO -> Policy : forward(obs_batch)
+    Policy --> PPO : new_logits, new_values
+    PPO -> PPO : compute ratio = exp(new_log_prob - old_log_prob)
+    PPO -> PPO : clipped surrogate loss (clip=0.2)
+    PPO -> PPO : value loss + entropy bonus
+    PPO -> Policy : optimizer.step() (Adam, lr=3e-4)
+  end
+  PPO --> Server : updated weights
+  Server -> Server : policy_version++
+  Server -> Server : checkpoint (periodically)
+end
+
+Worker -> Server : GET /weights  (next iteration)
+Server --> Worker : updated weights
+
+@enduml

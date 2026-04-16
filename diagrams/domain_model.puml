@@ -1,0 +1,215 @@
+@startuml Domain_Model
+title AI Market Simulation - Domain Model
+
+skinparam class {
+  BackgroundColor #FEFECE
+  BorderColor #A80036
+}
+
+enum itemTag {
+  food, crops, livestock
+  ore, metal, alloy
+  fuel, tools, weapons
+  armor, luxury, medicine
+  machinery, fabric, lumber
+  chemical, rubber, coal
+  ' ... 37 total tags
+}
+
+enum itemFlag {
+  nutritional, durable, perishable
+  valuable, luxury, rare
+  flammable, toxic, reactive
+  refined, crude, alloyed
+  ' ... 25 total flags
+}
+
+enum ActionType {
+  IDLE
+  BUILD_BUILDING
+  SELECT_CHAIN
+  ADD_CHAIN
+  REMOVE_CHAIN
+  SET_PRIORITY
+  PROPOSE_TRADE
+  RESPOND_TRADE
+  CANCEL_TRADE
+  SET_EMBARGO
+  LIFT_EMBARGO
+  BUILD_INFRA
+  DEMOLISH_BUILDING
+  SUBSIDIZE
+}
+
+class Item {
+  +id: int
+  +name: str
+  +tech_level: int
+  +is_raw_resource: bool
+  +tags: List[itemTag]
+  +flags: List[itemFlag]
+}
+
+class productionRule {
+  +input_tags: List[itemTag]
+  +output_tag: itemTag
+  +tech_level: int
+  +quality_tiers: List[qualityTier]
+}
+
+class qualityTier {
+  +threshold: float
+  +output_flags: List[itemFlag]
+}
+
+class ProductionChain {
+  +rule: productionRule
+  +input_qty: int
+  +output_qty: int
+  +time_to_produce: int
+  +priority: int
+  +efficiency: float
+  +cycle_count: int
+  +last_cost: float
+  +last_revenue: float
+}
+
+class BuildingType {
+  +name: str
+  +allowed_input_tags: List[itemTag]
+  +allowed_output_tags: List[itemTag]
+  +max_tech_level: int
+  +required_literacy: float
+  +construction_cost: float
+  +resource_costs: dict
+}
+
+class Building {
+  +id: int
+  +building_type: BuildingType
+  +chains: List[ProductionChain]
+  +active_chain_index: int
+  +workers: dict
+  +input_buffer: dict
+  +output_buffer: dict
+  +funds: float
+  +production_progress: float
+  +owner_id: int
+  +activeChain(): ProductionChain
+  +workerEfficiency(): float
+}
+
+class itemTrackUnit {
+  +item: Item
+  +supply: float
+  +demand: float
+  +price: float
+  +scarcity: float
+  +supply_delta_ema: float
+}
+
+class Infrastructure {
+  +level: int
+  +wear: float
+  +effective_capacity: float
+  +upgrade_cost: float
+  +repair_cost: float
+}
+
+class Market {
+  +buildings: List[Building]
+  +item_tracker: List[itemTrackUnit]
+  +infrastructure: Infrastructure
+  +population: List[PopClass]
+  +building_id_counter: int
+}
+
+class PopClass {
+  +tier: int
+  +name: str
+  +count: int
+  +literacy: float
+  +avg_funds: float
+  +birth_rate: float
+  +mortality_rate: float
+  +consumption_caps: dict
+  +satisfaction: float
+  +happiness: float
+}
+
+class PopChangeEvent {
+  +pop_class: PopClass
+  +delta: int
+  +reason: str
+  +tick: int
+}
+
+class TradeDeal {
+  +id: int
+  +from_id: int
+  +to_id: int
+  +item_tag: itemTag
+  +quantity_per_tick: float
+  +price_per_unit: float
+  +status: str
+}
+
+class TaxPolicy {
+  +income_tax_rate: float
+  +building_tax_rate: float
+  +trade_tax_rate: float
+}
+
+class TaxRecord {
+  +tick: int
+  +income_collected: float
+  +building_collected: float
+  +trade_collected: float
+}
+
+class MarketController {
+  +id: int
+  +name: str
+  +ai_role: str
+  +tech_level: int
+  +treasury: float
+  +population: int
+  +market: Market
+  +buildings: List[Building]
+  +active_trade_deals: List[TradeDeal]
+  +pending_trade_deals: List[TradeDeal]
+  +embargoes: List[int]
+  +tax_policy: TaxPolicy
+  +subsidy_rate: float
+  +active_events: List[str]
+}
+
+class ActionResult {
+  +success: bool
+  +message: str
+  +data: dict
+}
+
+' Relationships
+Item "1" *-- "1..*" itemTag
+Item "1" *-- "0..*" itemFlag
+productionRule "1" *-- "1..*" itemTag
+productionRule "1" *-- "1..*" qualityTier
+ProductionChain "1" --> "1" productionRule
+BuildingType "1" --> "0..*" itemTag
+Building "1" --> "1" BuildingType
+Building "1" *-- "0..*" ProductionChain
+Market "1" *-- "0..*" Building
+Market "1" *-- "1" Infrastructure
+Market "1" *-- "0..*" itemTrackUnit
+Market "1" *-- "1..*" PopClass
+itemTrackUnit "1" --> "1" Item
+PopClass "1" --> "0..*" PopChangeEvent
+MarketController "1" --> "1..*" Building
+MarketController "1" --> "1" Market
+MarketController "1" --> "0..*" TradeDeal
+MarketController "1" --> "0..1" TaxPolicy
+TaxPolicy "1" --> "0..*" TaxRecord
+MarketController "1" --> "0..*" ActionResult : produces
+
+@enduml
